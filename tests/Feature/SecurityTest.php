@@ -186,6 +186,29 @@ class SecurityTest extends TestCase
         $this->assertTrue(Hash::check('Changed@123', $user->fresh()->password));
     }
 
+    public function test_changing_an_email_on_user_update_requires_the_current_password(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $user = User::factory()->salesPersonnel()->create(['email' => 'old@example.com', 'password' => 'Original@123']);
+        $base = ['name' => $user->name, 'email' => 'new@example.com', 'role' => 'sales_personnel', 'status' => 'active'];
+
+        $this->actingAs($admin)->put("/user-management/{$user->id}", $base)->assertSessionHasErrors('current_password');
+        $this->actingAs($admin)->put("/user-management/{$user->id}", $base + ['current_password' => ''])->assertSessionHasErrors('current_password');
+        $this->actingAs($admin)->put("/user-management/{$user->id}", $base + ['current_password' => 'Wrong@123'])->assertSessionHasErrors('current_password');
+        $this->assertSame('old@example.com', $user->fresh()->email);
+
+        $this->actingAs($admin)->put("/user-management/{$user->id}", $base + ['current_password' => 'Original@123'])->assertSessionHasNoErrors();
+        $this->assertSame('new@example.com', $user->fresh()->email);
+        $this->assertTrue(Hash::check('Original@123', $user->fresh()->password));
+
+        // The same rule applies to a manager's own account.
+        $this->actingAs($admin)->put("/user-management/{$admin->id}", ['name' => $admin->name, 'email' => 'mine@example.com', 'role' => 'admin', 'status' => 'active'])
+            ->assertSessionHasErrors('current_password');
+
+        // Letter case alone is not a change of address.
+        $this->actingAs($admin)->put("/user-management/{$user->id}", ['email' => 'New@Example.com'] + $base)->assertSessionHasNoErrors();
+    }
+
     public function test_password_is_required_when_adding_a_user(): void
     {
         $admin = User::factory()->admin()->create();

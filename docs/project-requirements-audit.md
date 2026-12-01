@@ -4,7 +4,7 @@ Maps each requirement of the course assignment to where it is implemented and ho
 
 | # | Requirement | Implementation | Verified by |
 | --- | --- | --- | --- |
-| 1 | Business transactional functionality | Inventory (`InventoryController`), sales (`SalesController`), users (`UserManagementController`) | `InventoryTest`, `SalesTest`, live smoke test |
+| 1 | Business transactional functionality | Inventory (`InventoryController`), sales (`SalesController`), users (`UserManagementController`) | `InventoryTest`, `ShopTest`, `SecurityTest`, live smoke test |
 | 2 | MySQL stores transaction data | MySQL/MariaDB default in `.env.example`; migrations in `database/migrations` | `migrate:fresh --seed` on MariaDB 10.11 |
 | 3 | Simple Linear Regression | `ml/sales_model.py`, `ml/demand_model.py` (`fit_slr`) | `ml/tests/test_ml.py` |
 | 4 | Random Forest Regression | same files (`RandomForestRegressor`, optional tuning) | `ml/tests/test_ml.py` |
@@ -16,7 +16,7 @@ Maps each requirement of the course assignment to where it is implemented and ho
 | 10 | All screens in full-screen mode | Every screen fills the whole window (no fixed-width column); full-screen button in the header and on the sign-in pages uses the browser Fullscreen API and stays on across Inertia page changes; web manifest `display: fullscreen` | production build, manual review |
 | 11 | Inventory management | Products, categories, stock movements, low/out-of-stock | `InventoryTest` |
 | 12 | Sales transaction management | Customers place orders in the shop (cart, checkout, atomic stock deduction, idempotency); every order is a sale with the customer's name; read-only history with date range for sales staff | `ShopTest`, live smoke test |
-| 13 | User management | Instructor assigns any role; admin manages every account except instructor accounts and cannot assign the instructor role; password required on create, changing it on edit needs the current password; suspend, delete; self-change and last-manager protection; customers register themselves | `AuthenticationTest`, `SecurityTest` |
+| 13 | User management | Instructor assigns any role; admin manages every account except instructor accounts and cannot assign the instructor role; password required on create, changing it or the email on edit needs the current password; suspend, delete; self-change and last-manager protection; customers register themselves | `AuthenticationTest`, `SecurityTest` |
 | 14 | Login with user level / role | Server-enforced role middleware; five roles (user, inventory clerk, sales personnel, admin, instructor) | `RoleAccessTest` |
 | 15 | Product demand prediction | `/prediction` → demand workflow (per product, 1–365 days) | live smoke test |
 | 16 | Sales prediction | sales workflow (1–365 days, history window) | live smoke test |
@@ -33,10 +33,10 @@ Maps each requirement of the course assignment to where it is implemented and ho
 
 ## Known gaps and honest notes
 
-- The data is synthetic. Percentage errors for weekly product demand are high (about 57–61% MAPE, 41% WAPE) because weekly counts are small;
-  sales forecasts are about 6–7% per week.
-- Simple Linear Regression and Random Forest perform alike on the synthetic data.
+- The data is synthetic. Percentage errors for weekly product demand are about 29–32% MAPE (20–22% WAPE) because weekly counts are small;
+  sales forecasts are off by about 4–5% per week (MAPE).
+- Simple Linear Regression (with the seasonal index) scores slightly better than Random Forest on the synthetic data.
 - Password reset needs real SMTP credentials; messages from a free address may land in spam.
 - Product pictures are generated SVG illustrations, not photographs.
 - There is no payment gateway or order status: an order is a completed sale as soon as it is placed.
-- Sales models: about 6.5–7% MAPE but R² close to 0 on the short (about 19-week) hold-out, because the remaining weekly variation is mostly random noise; see README section 7.
+- Hold-out R² (32 weeks): sales 0.87 (linear) / 0.79 (forest), demand 0.84 / 0.82. The synthetic data is low-noise, so expect lower accuracy on real data; see README sections 3 and 7.

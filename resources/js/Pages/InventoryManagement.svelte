@@ -222,11 +222,22 @@
         showStockForm = true;
     }
 
+    // A correction replaces the current stock, so it starts from the current value.
+    function changeMovementType() {
+        stockForm.quantity =
+            stockForm.movement_type === "correction"
+                ? stockProduct.stock_quantity
+                : "";
+        stockErrors = {};
+    }
+
     function submitStock() {
         processing = true;
+        stockErrors = {};
         router.post(
             `/inventory/${stockProduct.id}/stock`,
-            { ...stockForm, quantity: Number(stockForm.quantity) },
+            // An empty box must stay empty (never 0): a correction to 0 would clear the stock.
+            { ...stockForm, quantity: stockForm.quantity ?? "" },
             {
                 preserveScroll: true,
                 onSuccess: () => {
@@ -636,17 +647,25 @@
             <form class="mt-5 space-y-4" on:submit|preventDefault={submitStock}>
                 <select
                     bind:value={stockForm.movement_type}
+                    on:change={changeMovementType}
+                    aria-label="Adjustment Type"
                     class="h-10 w-full rounded-md border border-slate-200 px-3 text-sm"
                     ><option value="received">Receive Stock</option><option
                         value="reduction">Reduce Stock</option
-                    ><option value="correction">Correct Stock (Decrease)</option
+                    ><option value="correction">Correct Stock (Edit Current Stock)</option
                     ></select
                 ><input
                     bind:value={stockForm.quantity}
                     type="number"
-                    min="1"
+                    min={stockForm.movement_type === "correction" ? 0 : 1}
                     step="1"
-                    placeholder="Quantity"
+                    required
+                    placeholder={stockForm.movement_type === "correction"
+                        ? "New Current Stock"
+                        : "Quantity"}
+                    aria-label={stockForm.movement_type === "correction"
+                        ? "New Current Stock"
+                        : "Quantity"}
                     class="h-10 w-full rounded-md border border-slate-200 px-3 text-sm"
                 />{#if stockErrors.quantity}<p class="text-xs text-rose-600">
                         {stockErrors.quantity}

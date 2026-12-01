@@ -35,6 +35,7 @@
     let statusFilter = "";
     let showForm = false;
     let editingUserId = null;
+    let originalEmail = "";
     let loading = false;
     let successMessage = "";
     let errorMessage = "";
@@ -92,6 +93,7 @@
 
     function openEditForm(user) {
         editingUserId = user.id;
+        originalEmail = user.email;
         form = {
             name: user.name,
             email: user.email,
@@ -105,6 +107,13 @@
         successMessage = "";
         showForm = true;
     }
+
+    $: emailChanged =
+        Boolean(editingUserId) &&
+        form.email.trim().toLowerCase() !== originalEmail.toLowerCase();
+    // A new email or a new password must be confirmed with the account's current password.
+    $: needsCurrentPassword =
+        Boolean(editingUserId) && (emailChanged || Boolean(form.password));
 
     function closeForm() {
         showForm = false;
@@ -133,8 +142,10 @@
         )
             errors.password =
                 "Use at least 8 characters with upper and lower case letters, a number and a symbol.";
-        if (editingUserId && form.password && !form.current_password)
-            errors.current_password = "Enter the current password to set a new one.";
+        if (needsCurrentPassword && !form.current_password)
+            errors.current_password = emailChanged
+                ? "Enter the current password to change the email address."
+                : "Enter the current password to set a new one.";
         formErrors = errors;
         return Object.keys(errors).length === 0;
     }
@@ -150,7 +161,7 @@
             role: form.role,
             status: form.status,
             ...(form.password ? { password: form.password } : {}),
-            ...(editingUserId && form.password
+            ...(needsCurrentPassword
                 ? { current_password: form.current_password }
                 : {}),
         };
@@ -552,7 +563,7 @@
                         </h2>
                         <p class="mt-1 text-xs text-slate-500">
                             {editingUserId
-                                ? "Leave the password fields blank to keep the current password."
+                                ? "Changing the email or password needs the current password. Leave New Password blank to keep it."
                                 : "Set the password the person will sign in with."}
                         </p>
                     </div>
@@ -655,7 +666,7 @@
                             <label
                                 for="user-current-password"
                                 class="mb-1.5 block text-xs font-medium text-slate-700"
-                                >Current Password</label
+                                >Current Password{needsCurrentPassword ? " *" : ""}</label
                             ><input
                                 id="user-current-password"
                                 type="password"
@@ -667,7 +678,7 @@
                             />
                             <p class="mt-1 text-[11px] {formErrors.current_password ? 'text-rose-600' : 'text-slate-400'}">
                                 {formErrors.current_password ||
-                                    "Required only when setting a new password."}
+                                    "Required only when changing the email address or password."}
                             </p>
                         </div>
                     {/if}

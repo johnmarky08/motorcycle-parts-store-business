@@ -8,6 +8,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
@@ -60,9 +61,16 @@ class UserManagementController extends Controller
         if ($this->removesLastManager($user, $data['role'], $data['status'])) {
             return back()->withErrors(['role' => 'At least one active instructor or admin must remain.']);
         }
-        // A new password is only accepted together with the account's current password.
-        if (! empty($data['password']) && ! Hash::check((string) $data['current_password'], $user->password)) {
-            return back()->withErrors(['current_password' => 'The current password is incorrect.']);
+        // A new email or password is only accepted together with the account's current password.
+        $emailChanged = Str::lower($data['email']) !== Str::lower($user->email);
+        if ($emailChanged || ! empty($data['password'])) {
+            $currentPassword = (string) ($data['current_password'] ?? '');
+            if ($currentPassword === '') {
+                return back()->withErrors(['current_password' => 'Enter the current password to change the email address.']);
+            }
+            if (! Hash::check($currentPassword, $user->password)) {
+                return back()->withErrors(['current_password' => 'The current password is incorrect.']);
+            }
         }
 
         $user->fill(['name' => $data['name'], 'email' => $data['email']]);

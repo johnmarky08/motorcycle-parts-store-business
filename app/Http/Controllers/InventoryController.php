@@ -155,38 +155,49 @@ class InventoryController extends Controller
         ]);
     }
 
+    /**
+     * "received" adds to the stock, "reduction" subtracts from it, and "correction" replaces it:
+     * for a correction, quantity is the new current stock (zero included).
+     */
     public function adjustStock(Request $request, Product $product): RedirectResponse
     {
+        $isCorrection = $request->input('movement_type') === 'correction';
         $data = $request->validate([
             'movement_type' => ['required', Rule::in(['received', 'reduction', 'correction'])],
-            'quantity' => ['required', 'integer', 'min:1', 'max:100000'],
+            'quantity' => ['required', 'integer', ...($isCorrection ? ['min:0', 'max:1000000'] : ['min:1', 'max:100000'])],
             'note' => ['required', 'string', 'max:255'],
         ]);
 
-        $applied = DB::transaction(function () use ($data, $product, $request) {
+        $error = DB::transaction(function () use ($data, $product, $request) {
             $lockedProduct = Product::query()->lockForUpdate()->findOrFail($product->id);
-            $newQuantity = $data['movement_type'] === 'received'
-                ? $lockedProduct->stock_quantity + $data['quantity']
-                : $lockedProduct->stock_quantity - $data['quantity'];
+            $newQuantity = match ($data['movement_type']) {
+                'received' => $lockedProduct->stock_quantity + (int) $data['quantity'],
+                'reduction' => $lockedProduct->stock_quantity - (int) $data['quantity'],
+                'correction' => (int) $data['quantity'],
+            };
+            $difference = $newQuantity - $lockedProduct->stock_quantity;
 
             if ($newQuantity < 0) {
-                return false;
+                return 'The adjustment cannot reduce stock below zero.';
+            }
+            if ($difference === 0) {
+                return 'The new stock is the same as the current stock.';
             }
             $lockedProduct->update(['stock_quantity' => $newQuantity]);
             StockMovement::create([
                 'product_id' => $lockedProduct->id,
                 'user_id' => $request->user()->id,
                 'movement_type' => $data['movement_type'],
-                'quantity' => $data['movement_type'] === 'received' ? $data['quantity'] : -$data['quantity'],
+                'quantity' => $difference,
                 'balance_after' => $newQuantity,
                 'note' => $data['note'],
             ]);
 
-            return true;
+            return null;
         });
 
-        if (! $applied) {
-            return back()->withErrors(['quantity' => 'The adjustment cannot reduce stock below zero.']);
+        if ($error !== null) {
+            return back()->withErrors(['quantity' => $error]);
         }
 
         return back()->with('status', 'Stock adjusted successfully.');

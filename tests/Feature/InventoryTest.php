@@ -96,6 +96,31 @@ class InventoryTest extends TestCase
             ->assertJsonPath('movements.0.note', 'Supplier delivery');
     }
 
+    public function test_correction_replaces_the_current_stock(): void
+    {
+        $clerk = $this->admin();
+        $product = Product::create(['category_id' => $this->category()->id, 'name' => 'Chain', 'sku' => 'CHAIN', 'selling_price' => 100, 'stock_quantity' => 5, 'reorder_threshold' => 1]);
+        $correct = fn ($quantity) => $this->actingAs($clerk)->post("/inventory/{$product->id}/stock", [
+            'movement_type' => 'correction', 'quantity' => $quantity, 'note' => 'Physical count',
+        ]);
+
+        // Upwards, downwards and to zero: the quantity is the new stock, the movement records the difference.
+        foreach ([[12, 7], [4, -8], [0, -4]] as [$newStock, $difference]) {
+            $correct($newStock)->assertSessionHasNoErrors();
+            $this->assertSame($newStock, $product->fresh()->stock_quantity);
+            $this->assertDatabaseHas('stock_movements', [
+                'product_id' => $product->id, 'movement_type' => 'correction', 'quantity' => $difference, 'balance_after' => $newStock,
+            ]);
+        }
+
+        // Unchanged, empty and negative values are refused and nothing is recorded.
+        foreach ([0, '', -1] as $invalid) {
+            $correct($invalid)->assertSessionHasErrors('quantity');
+        }
+        $this->assertSame(0, $product->fresh()->stock_quantity);
+        $this->assertSame(3, $product->stockMovements()->count());
+    }
+
     public function test_products_with_sales_history_cannot_be_deleted_and_roles_are_enforced(): void
     {
         $admin = $this->admin();

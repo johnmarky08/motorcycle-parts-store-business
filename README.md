@@ -11,7 +11,7 @@ Laravel 12 · Inertia 3 · Svelte 5 · Tailwind · MySQL/MariaDB · Python (scik
 | Accounts | Register (instant customer account), sign in, password reset by email, role-based access |
 | Inventory | Products, categories, audited stock movements (received / reduction / sale / correction), low and out-of-stock tracking |
 | Sales | Every customer order becomes a sale automatically (stock is deducted atomically); sales staff see the full history with customer names, filters and a date range. Read-only: nobody enters sales by hand |
-| User management | Instructors manage every account and role; admins manage every account except instructor accounts. Create users (password required), edit them (a new password needs the current one; blank keeps it), suspend or delete users |
+| User management | Instructors manage every account and role; admins manage every account except instructor accounts. Create users (password required), edit them (a new email or password needs the account's current password; a blank password keeps it), suspend or delete users |
 | Knowledge analysis | Dataset preview, upload and refresh from orders; Simple Linear Regression, Random Forest Regression or both; train / save / load models; evaluation metrics with descriptions |
 | Prediction | Product demand, sales, slow-moving products, best-selling products — with either model or both combined |
 | Dashboard | Role-specific cards and charts (customers have no dashboard: they start in the shop) |
@@ -56,7 +56,7 @@ php artisan key:generate
 #   CREATE DATABASE motorcycle_parts_store_management_system CHARACTER SET utf8mb4;
 
 pip install -r ml/requirements.txt         # a virtualenv named .venv in the project folder is picked up automatically
-php artisan migrate:fresh --seed           # tables, accounts, 48 customers, 63 products with pictures, 14,385 sales, datasets, 4 trained models
+php artisan migrate:fresh --seed           # tables, accounts, 48 customers, 63 products with pictures, 81,214 sales, datasets, 4 trained models
 npm run build                              # or: npm run dev
 php artisan serve
 ```
@@ -64,7 +64,7 @@ php artisan serve
 Open http://localhost:8000 — `/` goes to the sign-in page. Customers land in the shop after signing in; staff land on the dashboard.
 
 `migrate --seed` also trains the four starter models. If Python is not ready it only prints a warning; install the packages and run
-`php artisan ml:train` (add `--tune` for hyper-parameter tuning). Set `ML_PYTHON` in `.env` when the right Python is not found
+`php artisan ml:train --seasonal` (same settings as the seeder; add `--tune` for hyper-parameter tuning). Set `ML_PYTHON` in `.env` when the right Python is not found
 (Windows example: `ML_PYTHON=C:/Python312/python.exe`).
 
 ### Default accounts (set in `.env` before seeding; defaults come from `config/store.php`)
@@ -127,23 +127,24 @@ Laravel (MlService) --proc_open, JSON on stdin--> python ml/cli.py train | predi
 * **No console window:** Python is started with `proc_open` without a new console; on Windows `pythonw.exe` is used when present.
 * **Metrics:** MAE, RMSE, MAPE (non-zero actuals only), WAPE and R², each described on the Knowledge Analysis page.
 
-Results with the shipped data (80/20 split, no tuning):
+Results with the shipped data (80/20 split, seasonal index on for Simple Linear Regression, no tuning — the same settings as the seeder):
 
 | Task | Model | MAE | RMSE | MAPE | WAPE | R² |
 | --- | --- | --- | --- | --- | --- | --- |
-| Weekly sales (₱) | Simple Linear Regression | 14,157 | 17,715 | 6.8% | 6.8% | −0.02 |
-| Weekly sales (₱) | Random Forest Regression | 13,852 | 18,077 | 6.5% | 6.7% | −0.07 |
-| Weekly demand (units/product) | Simple Linear Regression | 1.96 | 2.71 | 57% | 41% | 0.50 |
-| Weekly demand (units/product) | Random Forest Regression | 1.98 | 2.69 | 61% | 41% | 0.51 |
+| Weekly sales (₱) | Simple Linear Regression | 33,112 | 46,044 | 3.9% | 4.0% | 0.87 |
+| Weekly sales (₱) | Random Forest Regression | 44,871 | 58,635 | 5.1% | 5.4% | 0.79 |
+| Weekly demand (units/product) | Simple Linear Regression | 3.96 | 5.55 | 28.8% | 20.4% | 0.84 |
+| Weekly demand (units/product) | Random Forest Regression | 4.24 | 5.93 | 32.0% | 21.8% | 0.82 |
 
-Read these honestly: weekly sales are predicted within about 6–7%, but the hold-out weeks vary only by random noise around the trend, so R²
-is near zero. Product demand is small counts (about 4 units a week), so percentage errors are large by nature; WAPE and R² describe it better
-than MAPE. Because the data is synthetic, the two algorithms perform alike; real data with richer patterns is where the forest should win.
+Read these honestly: weekly sales forecasts are off by about 4–5% on average over 32 hold-out weeks, but the synthetic data has a deliberately
+clear trend and seasonality, so real store data will probably score lower. Product demand is small counts (about 15 units a week), so percentage
+errors are larger; WAPE and R² describe it better than MAPE. Simple Linear Regression scores slightly better here because the data was generated
+from a steady trend and fixed monthly effects. Without the seasonal index it is much weaker on sales (MAPE 12.3%, R² −0.22), so keep that option on.
 
 ## 4. Testing
 
 ```bash
-php artisan test                                  # 92 tests (SQLite in memory): auth, roles, shop and checkout, orders, inventory, dashboard, security, prediction
+php artisan test                                  # 94 tests (SQLite in memory): auth, roles, shop and checkout, orders, inventory, dashboard, security, prediction
 python -m unittest discover -s ml/tests -v        # 10 tests: training, saved-model prediction, both-models blending, integrity and path safety
                                                   #   (use the Python that has ml/requirements.txt, e.g. .venv/Scripts/python on Windows)
 npm run build                                     # production frontend build
@@ -162,7 +163,7 @@ training); it is not part of the automated suites.
 | A04 Insecure design | Customers cannot choose a role, checkout runs in a DB transaction with row locks and re-checks stock and prices on the server, idempotency keys against double submit, upload limits |
 | A05 Misconfiguration | Content-Security-Policy, X-Frame-Options, nosniff, Referrer/Permissions-Policy, `no-store` on signed-in pages, friendly error pages, uploads outside `public/` |
 | A06 Vulnerable components | Locked dependencies; `composer audit` and `npm audit` report no known vulnerabilities (checked Nov 27, 2026). Run them again, plus `pip list --outdated`, before every release |
-| A07 Authentication failures | Login throttling per email+IP, generic failure message, session regeneration, POST-only logout with CSRF, strong-password rule everywhere, throttled registration, reset-link requests and reset submissions, password reset that never reveals whether an email exists, changing a password in User Management requires the current password, `role`/`status` are not mass-assignable |
+| A07 Authentication failures | Login throttling per email+IP, generic failure message, session regeneration, POST-only logout with CSRF, strong-password rule everywhere, throttled registration, reset-link requests and reset submissions, password reset that never reveals whether an email exists, changing an email or password in User Management requires the current password, `role`/`status` are not mass-assignable |
 | A08 Integrity failures | Saved models load only if their SHA-256 matches the database; Python reads only inside `storage/app/ml`; uploads are parsed and validated, never executed |
 | A09 Logging & monitoring | `storage/logs/security-*.log`: sign-ins and failures, denials, registrations, user changes, orders, uploads, model training |
 | A10 SSRF | The application never fetches user-supplied URLs |
@@ -201,9 +202,8 @@ docs/                  Requirement-by-requirement compliance matrix
   If Windows **Smart App Control** blocks a freshly downloaded numpy/scipy DLL ("An Application Control policy has blocked this file"),
   install widely used releases instead: `pip install numpy==2.1.3 scipy==1.14.1 scikit-learn==1.5.2 pandas==2.2.3`.
 - Models train on CSV datasets. New orders reach the models when an instructor presses **Refresh Datasets From Orders** and then retrains.
-- The sales models reach about 6.5–7% MAPE, but their R² on the hold-out weeks is close to 0. The hold-out covers only about 19 weeks, and the
-  week-to-week swings in that window are mostly random (the synthetic data draws daily orders at random), so there is little pattern left
-  for any model to explain. Judge sales forecasts by MAPE/WAPE; R² is more meaningful for product demand (about 0.50).
+- The metrics in section 3 come from a single 32-week hold-out of low-noise synthetic data. They show that the models work, not how accurate
+  they would be for a real store.
 - Not production-ready by test results alone: deployment, HTTPS, secrets management, monitoring and real-data governance still need review.
 
 ## 8. Contributors
