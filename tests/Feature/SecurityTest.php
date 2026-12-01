@@ -264,12 +264,12 @@ class SecurityTest extends TestCase
     {
         Notification::fake();
         $this->post('/forgot-password', ['email' => $user->email]);
-        $path = null;
+        $path = '';
         Notification::assertSentTo($user, ResetPasswordNotification::class, function ($notification) use ($user, &$path) {
             preg_match('#href="https?://[^/"]+(/reset-password/[^"]+)"#', (string) $notification->toMail($user)->render(), $m);
-            $path = $m[1] ?? null;
+            $path = $m[1] ?? '';
 
-            return $path !== null;
+            return $path !== '';
         });
 
         return $path;
